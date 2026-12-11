@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# builds
+.next/
+out/
+build/
+dist/
+.open-next/
+.wrangler/
+*.tsbuildinfo
+next-env.d.ts
+
+# env / secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+
+# misc
+.DS_Store
+npm-debug.log*
+cloudflare-env.d.ts
+.vercel/
