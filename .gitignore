@@ -35,3 +35,10 @@ kit/**/data/
 
 # backend: optional turn log (may hold rider text)
 backend/logs/
+
+# talk notes: kept local, not published
+docs/MIRA-KEYNOTE.md
+docs/MIRA-SCRIPT.md
+docs/KEYNOTE-SIMPLE.md
+docs/PRESENTING.md
+docs/demo-commands.txt
