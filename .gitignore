@@ -13,8 +13,6 @@ __pycache__/
 out/
 build/
 dist/
-.open-next/
-.wrangler/
 *.tsbuildinfo
 next-env.d.ts
 
@@ -22,11 +20,18 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
-.dev.vars
 *.pem
 
 # misc
 .DS_Store
 npm-debug.log*
-cloudflare-env.d.ts
-.vercel/
+
+# hackathon kit: original download and its large data (judges bring their own data)
+WorkElate-Both-Participants.zip
+kit/**/data/
+
+# engine: Gemini response cache (may hold rider text)
+.cache/
+
+# backend: optional turn log (may hold rider text)
+backend/logs/
