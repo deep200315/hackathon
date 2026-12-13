@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
-import { Toaster } from "@/components/ui/sonner";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Hackstack — Ship it. Tonight.",
-  description:
-    "A production-ready hackathon starter: Next.js, FastAPI, Supabase and Cloudflare, wired up and ready.",
+  title: "Chief — Done. And checked.",
+  description: "A console for Chief, the shift-bus agent that names a gate only when the sheet and the marshal agree.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full">
-      <body className="min-h-full flex flex-col">
-        {children}
-        <Toaster position="bottom-right" />
+    <html lang="en" className="h-full" data-scroll-behavior="smooth">
+      <body className="flex min-h-full flex-col">
+        <SiteHeader />
+        <main className="flex-1">{children}</main>
+        <SiteFooter />
       </body>
     </html>
   );

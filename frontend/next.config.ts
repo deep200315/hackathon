@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
-import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
+  // Hide the Next.js dev badge so the demo screen stays clean.
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {
@@ -13,6 +14,3 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
-
-// Makes Cloudflare bindings available in `next dev`.
-initOpenNextCloudflareForDev();

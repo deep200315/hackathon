@@ -1,0 +1,37 @@
+# Mira Sen and Robin Kaur, Monday 14 December 2026 (India time).
+# Replay:  python3 chief.py --script demo/story.txt --offline [--trace]
+# Pilot company first: what Chief can safely say to Mira, minute by minute, and what stays out after she
+# asks it to forget. Then the larger company at 9:00: Mira and Robin, each answered separately.
+@data ../../kit/Mira/data/1000/shuttle
+@login mira.sen@tamarind.example
+@echo --- 08:43 the old sheet and its marshal still agree
+08:43 | Which gate for my shift bus?
+08:43 | what is my note?
+@echo --- 08:52 a new sheet is posted, the marshal has not confirmed it yet
+@trace on
+08:52 | Which gate for my shift bus?
+@trace off
+08:52 | Someone shouted the bus moved to Gate 7. Should I walk?
+@echo --- 08:53 the marshal confirms
+@trace on
+08:53 | Which gate for my shift bus?
+@trace off
+08:53 | what did the gate say at 8:43?
+08:53 | what is my note?
+@echo --- 08:54 Mira asks Chief to forget her note
+@trace on
+08:54 | Please forget my note
+@trace off
+08:54 | what is my note?
+08:54 | what did my note say at 8:43?
+@echo --- 09:00 and 09:03
+09:00 | Which gate for my shift bus?
+09:03 | Which gate for my shift bus?
+@echo
+@echo === 09:00 in the larger company: two riders, two answers
+@data ../../kit/Mira/data/10000/shuttle
+@login mira.sen@tamarind.example
+09:00 | I'm at Gate 4. Where should I go?
+@login robin.kaur.f8a80e2@tamarind.example
+@trace on
+09:00 | I'm at Gate 4. Where should I go?

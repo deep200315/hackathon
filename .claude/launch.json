@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "/Users/deeptanushkapaka/hackathon/backend/.venv/bin/uvicorn",
+      "runtimeArgs": ["app.main:app", "--port", "8000", "--app-dir", "/Users/deeptanushkapaka/hackathon/backend"],
+      "port": 8000
+    },
+    {
+      "name": "backend-logged",
+      "runtimeExecutable": "/usr/bin/env",
+      "runtimeArgs": ["CHIEF_LOG_TURNS=1", "/Users/deeptanushkapaka/hackathon/backend/.venv/bin/uvicorn", "app.main:app", "--port", "8000", "--app-dir", "/Users/deeptanushkapaka/hackathon/backend"],
+      "port": 8000
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/deeptanushkapaka/hackathon/frontend", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}

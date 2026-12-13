@@ -1,129 +1,141 @@
-import re
-import secrets
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, List
 
-import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from openai import AsyncOpenAI
+from fastapi.responses import JSONResponse
 
-from .config import Settings, get_settings
-from .schemas import (
-    GeneratedContent,
-    GenerateRequest,
-    GenerateResponse,
-    HealthResponse,
-)
+from app.chief_service import ChiefService, get_service
+from app.config import get_settings
+from app.errors import BadRequest, NotFound
+from app.renewal_service import RenewalService, get_renewal_service
+from app.schemas import (AskRequest, AskResponse, EvalsResponse, ExplainResponse, ForgetRequest,
+                         ForgetResponse, HealthResponse, LedgerStatus, MemorySnapshot, RenewalAnswer,
+                         RenewalAskRequest, RenewalAskResponse, RenewalCase, RenewalTimeline, ResetRequest,
+                         ResetResponse, Rider, TimelineResponse, TurnsResponse)
 
 VERSION = "0.1.0"
 
-app = FastAPI(title="Hackstack API", version=VERSION)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Build the 1000 and 10000 stores and their base memories in the background, so the first ask is fast."""
+    get_service().start_preload()
+    yield
+
+
+app = FastAPI(title="Chief console API", version=VERSION, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=get_settings().CORS_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
-def require_api_key(
-    x_api_key: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-) -> None:
-    expected = settings.INTERNAL_API_KEY
-    if not expected:
-        return  # auth disabled when no key is configured
-    if not x_api_key or not secrets.compare_digest(
-        x_api_key.encode(), expected.encode()
-    ):
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+@app.exception_handler(BadRequest)
+def bad_request(_: Request, error: BadRequest) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status_code=400)
 
 
-@app.get("/")
-async def root() -> dict[str, str]:
-    return {"name": "Hackstack API", "docs": "/docs", "health": "/health"}
+@app.exception_handler(NotFound)
+def not_found(_: Request, error: NotFound) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status_code=404)
 
 
 @app.get("/health", response_model=HealthResponse)
-async def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
-    if not settings.SUPABASE_URL:
-        return HealthResponse(version=VERSION, supabase="not_configured")
-    url = settings.SUPABASE_URL.rstrip("/") + "/auth/v1/health"
-    key = settings.SUPABASE_SERVICE_ROLE_KEY or ""
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            r = await client.get(url, headers={"apikey": key})
-        if r.status_code < 400:
-            return HealthResponse(version=VERSION, supabase="connected")
-        return HealthResponse(
-            version=VERSION, supabase="error", supabase_detail=f"HTTP {r.status_code}"
-        )
-    except httpx.HTTPError as exc:
-        return HealthResponse(
-            version=VERSION,
-            supabase="error",
-            supabase_detail=type(exc).__name__,
-        )
+def health(service: ChiefService = Depends(get_service),
+           renewal: RenewalService = Depends(get_renewal_service)) -> HealthResponse:
+    return HealthResponse(version=VERSION, sizes=service.sizes(), model=service.model_info(),
+                          turn_log=service.turn_log_enabled(), renewal_sizes=renewal.sizes())
 
 
-def _mock(prompt: str) -> GeneratedContent:
-    text = " ".join(prompt.split())
-    title = text if len(text) <= 60 else text[:57].rstrip() + "..."
-    title = title[:1].upper() + title[1:]
-    words = re.findall(r"[A-Za-z0-9']+", text.lower())
-    stop = {"the", "a", "an", "and", "or", "for", "to", "of", "in", "on", "with", "is", "it", "my", "that", "this"}
-    tags: list[str] = []
-    for w in words:
-        if len(w) > 3 and w not in stop and w not in tags:
-            tags.append(w)
-        if len(tags) == 4:
-            break
-    return GeneratedContent(
-        title=title,
-        summary=f"A concise take on: {title}. This is a mocked response; set OPENAI_API_KEY for live output.",
-        key_points=[
-            f"Core idea: {title}",
-            f"Your prompt had {len(words)} words",
-            "Define the smallest demo that proves it",
-            "Add OPENAI_API_KEY to enable real generations",
-        ],
-        tags=tags or ["idea"],
-    )
+@app.get("/api/riders", response_model=List[Rider])
+def riders(size: str, service: ChiefService = Depends(get_service)) -> List[Rider]:
+    return service.riders(size)
 
 
-@app.post(
-    "/api/generate",
-    response_model=GenerateResponse,
-    dependencies=[Depends(require_api_key)],
-)
-async def generate(
-    body: GenerateRequest, settings: Settings = Depends(get_settings)
-) -> GenerateResponse:
-    if not settings.OPENAI_API_KEY:
-        return GenerateResponse(
-            **_mock(body.prompt).model_dump(), model="mock", mocked=True
-        )
+@app.post("/api/ask", response_model=AskResponse)
+def ask(body: AskRequest, service: ChiefService = Depends(get_service)) -> AskResponse:
+    return service.ask(body)
 
-    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
-    try:
-        completion = await client.beta.chat.completions.parse(
-            model=settings.OPENAI_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": "Turn the user's prompt into a short title, a 1-2 sentence summary, 3-5 key points and 2-5 lowercase tags.",
-                },
-                {"role": "user", "content": body.prompt},
-            ],
-            response_format=GeneratedContent,
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Model request failed: {type(exc).__name__}") from exc
 
-    parsed = completion.choices[0].message.parsed
-    if parsed is None:
-        raise HTTPException(status_code=502, detail="Model returned no structured output")
-    return GenerateResponse(
-        **parsed.model_dump(), model=settings.OPENAI_MODEL, mocked=False
-    )
+@app.get("/api/memory", response_model=MemorySnapshot)
+def memory(session_id: str, size: str, login: str, at: str = "09:05",
+           service: ChiefService = Depends(get_service)) -> MemorySnapshot:
+    return service.memory(session_id, size, login, at)
+
+
+@app.get("/api/ledger/verify", response_model=LedgerStatus)
+def ledger_verify(session_id: str, size: str, service: ChiefService = Depends(get_service)) -> LedgerStatus:
+    return service.ledger_verify(session_id, size)
+
+
+@app.get("/api/turns", response_model=TurnsResponse)
+def turns(session_id: str, service: ChiefService = Depends(get_service)) -> TurnsResponse:
+    return TurnsResponse(enabled=service.turn_log_enabled(), turns=service.turns(session_id))
+
+
+@app.post("/api/forget", response_model=ForgetResponse)
+def forget(body: ForgetRequest, service: ChiefService = Depends(get_service)) -> ForgetResponse:
+    return service.forget(body)
+
+
+@app.post("/api/session/reset", response_model=ResetResponse)
+def reset(body: ResetRequest, service: ChiefService = Depends(get_service)) -> ResetResponse:
+    service.reset(body.session_id)
+    return ResetResponse(reset=True)
+
+
+@app.get("/api/timeline", response_model=TimelineResponse)
+def timeline(size: str, login: str, from_: str = Query("08:40", alias="from"), to: str = "09:05",
+             service: ChiefService = Depends(get_service)) -> TimelineResponse:
+    return TimelineResponse(cells=service.timeline(size, login, from_, to))
+
+
+@app.get("/api/explain/{question_id}", response_model=ExplainResponse)
+def explain(question_id: str, size: str, service: ChiefService = Depends(get_service)) -> ExplainResponse:
+    return service.explain(question_id, size)
+
+
+@app.get("/api/evals", response_model=EvalsResponse)
+def evals(service: ChiefService = Depends(get_service)) -> EvalsResponse:
+    return service.evals()
+
+
+# ---- Renewal ("Leena's desk") --------------------------------------------------------------------
+
+@app.get("/api/renewal/cases", response_model=List[RenewalCase])
+def renewal_cases(size: str, renewal: RenewalService = Depends(get_renewal_service)) -> List[RenewalCase]:
+    return renewal.cases(size)
+
+
+@app.get("/api/renewal/answer", response_model=RenewalAnswer)
+def renewal_answer(size: str, task: str, viewer: str, at: str,
+                   renewal: RenewalService = Depends(get_renewal_service)) -> RenewalAnswer:
+    return renewal.answer(size, task, viewer, at)
+
+
+@app.get("/api/renewal/timeline", response_model=RenewalTimeline)
+def renewal_timeline(size: str, task: str, viewer: str, from_: str = Query("15:00", alias="from"), to: str = "17:30",
+                     renewal: RenewalService = Depends(get_renewal_service)) -> RenewalTimeline:
+    return RenewalTimeline(cells=renewal.timeline(size, task, viewer, from_, to))
+
+
+@app.get("/api/renewal/explain/{question_id}", response_model=ExplainResponse)
+def renewal_explain(question_id: str, size: str,
+                    renewal: RenewalService = Depends(get_renewal_service)) -> ExplainResponse:
+    return renewal.explain(question_id, size)
+
+
+@app.post("/api/renewal/ask", response_model=RenewalAskResponse)
+def renewal_ask(body: RenewalAskRequest, renewal: RenewalService = Depends(get_renewal_service)) -> RenewalAskResponse:
+    return renewal.ask(body)
+
+
+@app.post("/api/renewal/session/reset", response_model=ResetResponse)
+def renewal_reset(body: ResetRequest, renewal: RenewalService = Depends(get_renewal_service)) -> ResetResponse:
+    renewal.reset(body.session_id)
+    return ResetResponse(reset=True)
